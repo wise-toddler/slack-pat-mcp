@@ -1,6 +1,6 @@
 """Checks mrkdwn <-> rich_text against the structure Slack's own composer produces."""
 
-from slack_pat_mcp.richtext import to_blocks, to_text
+from slack_pat_mcp.richtext import blocks_to_text, to_blocks, to_text
 
 
 def _rt(*elements):
@@ -63,6 +63,33 @@ def test_broadcast_usergroup_mailto():
     assert to_blocks("<!here> ping <!subteam^S0123ABC|@oncall> or <mailto:a@b.co|mail>")[0]["elements"][0]["elements"] == [
         {"type": "broadcast", "range": "here"}, _t(" ping "), {"type": "usergroup", "usergroup_id": "S0123ABC"},
         _t(" or "), {"type": "link", "url": "mailto:a@b.co", "text": "mail"}]
+
+
+def test_blocks_to_text_table_and_bot_blocks():
+    """Tables and bot blocks used to vanish: messages only kept text, which Slack fills with a fallback."""
+    head = lambda t: {"type": "rich_text", "elements": [_sec(_t(t, bold=True))]}
+    blocks = [
+        {"type": "rich_text", "elements": [_sec({"type": "user", "user_id": "U1"}, _t(", see this"))]},
+        {"type": "table", "rows": [[head("Fix"), head("PRs")],
+                                   [{"type": "raw_text", "text": "a | b\nc"}, {"type": "raw_text", "text": "#1"}],
+                                   [{"type": "raw_text", "text": "d"}, {"type": "raw_number", "text": "42"}]]},
+        {"type": "header", "text": {"type": "plain_text", "text": "Incident"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": "*Status* resolved"}, "fields": [{"type": "mrkdwn", "text": "Sev 2"}],
+         "accessory": {"type": "button", "text": {"type": "plain_text", "text": "Open"}, "url": "https://x.co/i"}},
+        {"type": "context", "elements": [{"type": "mrkdwn", "text": "*Sent using* <@U2>"}, {"type": "image", "alt_text": "logo", "image_url": "https://x.co/l.png"}]},
+        {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Reopen"}}, {"type": "button", "text": {"type": "plain_text", "text": "Review"}}]},
+        {"type": "divider"},
+        {"type": "video", "title": {"type": "plain_text", "text": "v"}},
+    ]
+    assert blocks_to_text(blocks) == (
+        "<@U1>, see this\n"
+        "| *Fix* | *PRs* |\n|---|---|\n| a \\| b c | #1 |\n| d | 42 |\n"
+        "*Incident*\n"
+        "*Status* resolved\nSev 2\n<https://x.co/i|Open>\n"
+        "*Sent using* <@U2> · [image: logo]\n"
+        "[Reopen] · [Review]\n"
+        "---\n"
+        "[video block]"), blocks_to_text(blocks)
 
 
 if __name__ == "__main__":

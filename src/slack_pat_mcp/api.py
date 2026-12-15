@@ -52,9 +52,14 @@ def conversations_history(channel: str, cursor: str = "", limit: int = 20, oldes
     return _post("conversations.history", data)
 
 
-def conversations_replies(channel: str, ts: str, cursor: str = "", limit: int = 50) -> dict:
-    """Get thread replies."""
-    return _post("conversations.replies", {"channel": channel, "ts": ts, "cursor": cursor, "limit": limit})
+def conversations_replies(channel: str, ts: str, cursor: str = "", limit: int = 50, oldest: str = "", latest: str = "") -> dict:
+    """Get thread replies, optionally only after oldest / before latest."""
+    data = {"channel": channel, "ts": ts, "cursor": cursor, "limit": limit}
+    if oldest:
+        data["oldest"] = oldest
+    if latest:
+        data["latest"] = latest
+    return _post("conversations.replies", data)
 
 
 def conversations_open(users: str) -> dict:

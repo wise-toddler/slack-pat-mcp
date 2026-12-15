@@ -156,3 +156,58 @@ def to_text(blocks):
                 parts.append("\n")
             parts.append(body)
     return "".join(parts)
+
+
+def _obj_text(o):
+    """Text of a Block Kit text object (mrkdwn/plain_text) or element."""
+    if not isinstance(o, dict):
+        return ""
+    if o.get("type") == "image":
+        return f"[image: {o.get('alt_text') or o.get('image_url', '')}]"
+    if o.get("type") == "button":
+        label = _obj_text(o.get("text"))
+        return f"<{o['url']}|{label}>" if o.get("url") else f"[{label}]"
+    if isinstance(o.get("text"), dict):
+        return _obj_text(o["text"])
+    return o.get("text", "")
+
+
+def _cell(c):
+    """One table cell as a single markdown-safe line."""
+    if c.get("type") == "rich_text":
+        s = to_text([c])
+    else:
+        s = str(c.get("text", c.get("value", c.get("number", ""))))
+    return s.replace("\n", " ").replace("|", "\\|").strip()
+
+
+def blocks_to_text(blocks):
+    """Render a message's blocks (rich_text, table, section, header, context, actions, image, ...) to mrkdwn, in order."""
+    parts = []
+    for b in blocks:
+        t = b.get("type")
+        if t == "rich_text":
+            s = to_text([b])
+        elif t == "table":
+            rows = [[_cell(c) for c in row] for row in b.get("rows", [])]
+            lines = ["| " + " | ".join(r) + " |" for r in rows]
+            if lines:
+                lines.insert(1, "|" + "---|" * len(rows[0]))
+            s = "\n".join(lines)
+        elif t == "header":
+            s = f"*{_obj_text(b.get('text'))}*"
+        elif t == "section":
+            s = "\n".join(x for x in [_obj_text(b.get("text")), *(_obj_text(f) for f in b.get("fields", [])), _obj_text(b.get("accessory"))] if x)
+        elif t in ("context", "actions"):
+            s = " · ".join(x for x in (_obj_text(e) for e in b.get("elements", [])) if x)
+        elif t == "image":
+            s = _obj_text(b)
+        elif t == "divider":
+            s = "---"
+        elif t == "markdown":
+            s = b.get("text", "")
+        else:
+            s = f"[{t} block]"
+        if s:
+            parts.append(s)
+    return "\n".join(parts)

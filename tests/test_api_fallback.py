@@ -86,6 +86,46 @@ def test_drafts_list_asks_for_all_active():
     assert sent[0]["is_active"] == "true" and int(sent[0]["limit"]) >= 100, sent[0]
 
 
+def test_react_list_reports_each_emoji():
+    from slack_pat_mcp import server
+    sent = []
+
+    def post(url, headers, data, timeout):
+        sent.append(data["name"])
+        return _Resp({"ok": False, "error": "invalid_name"} if data["name"] == "nope" else {"ok": True})
+    api.requests.post = post
+    r = server.handle_tool("slack_chat", {"action": "react_add", "channel": "C1", "ts": "1.2", "emoji": "fire, :tada:,nope"})
+    assert sent == ["fire", "tada", "nope"], sent
+    assert r["success"] is False and r["results"]["fire"] == "ok" and "invalid_name" in r["results"]["nope"], r
+    assert server.handle_tool("slack_chat", {"action": "react_add", "channel": "C1", "ts": "1.2", "emoji": "fire"}) == {"success": True}
+
+
+def test_cli_parsed_args_are_normalized():
+    """mcp-call JSON-parses --thread_ts=1790585891.606859 into a float; drafts.create then failed with invalid_arguments."""
+    from slack_pat_mcp import server
+    sent = []
+
+    def post(url, headers, data, timeout):
+        sent.append((url, data))
+        if url.endswith("conversations.replies"):
+            return _Resp({"ok": True, "messages": []})
+        return _Resp({"ok": True, "draft": {"id": "Dr1", "destinations": [{"channel_id": "C1"}], "blocks": []}})
+    api.requests.post, api.XOXC_TOKEN, api.D_COOKIE = post, "xoxc-x", "xoxd-x"
+    server.handle_tool("slack_drafts", {"action": "create", "channel": "C1", "text": 123, "thread_ts": 1790585891.606859})
+    assert json.loads(sent[0][1]["destinations"]) == [{"channel_id": "C1", "thread_ts": "1790585891.606859"}], sent[0]
+    assert server._normalize_args({"ts": 1796388484.51425, "text": 7})["ts"] == "1796388484.514250"
+    assert server._normalize_args({"text": 7})["text"] == "7"
+    r = server.handle_tool("slack_channel", {"action": "thread", "channel": "C1", "thread_ts": "1.000001"})
+    assert "failed read" in r.get("error", ""), r
+
+
+def test_message_text_uses_blocks_only_when_they_add_something():
+    from slack_pat_mcp import server
+    rt = {"type": "rich_text", "elements": []}
+    assert server._message_text({"text": "hi", "blocks": [rt]}) == "hi"
+    assert server._message_text({"text": "fallback", "blocks": [rt, {"type": "divider"}]}) == "---"
+
+
 FILE_URL = "https://files.slack.com/files-pri/T1-F1/x.png"
 LOGIN_URL = "https://emergentlabsinc.slack.com/?redir=%2Ffiles-pri%2FT1-F1%2Fx.png"
 

@@ -4,14 +4,14 @@ import re
 import sys
 from . import api
 from .canvas import html_to_markdown
-from .richtext import to_text
+from .richtext import blocks_to_text, to_text
 
 _user_cache = {}
 
 TOOLS = [
     {
         "name": "slack_channel",
-        "description": "Manage Slack conversations. Actions: list, list_dms, history, thread, open_dm",
+        "description": "Manage Slack conversations. Actions: list, list_dms, history, thread, open_dm. Messages with tables, buttons or other blocks have them rendered into text; raw=true returns Slack's untouched message JSON",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -19,9 +19,10 @@ TOOLS = [
                 "types": {"type": "string", "default": "public_channel,private_channel", "description": "Channel types (for list)"},
                 "channel": {"type": "string", "description": "Channel ID (for history/thread)"},
                 "thread_ts": {"type": "string", "description": "Parent message timestamp (for thread)"},
+                "raw": {"type": "boolean", "default": False, "description": "Return Slack's untouched messages (for history/thread)"},
                 "users": {"type": "string", "description": "Comma-separated user IDs (for open_dm)"},
-                "oldest": {"type": "string", "description": "Unix timestamp lower bound (for history)"},
-                "latest": {"type": "string", "description": "Unix timestamp upper bound (for history)"},
+                "oldest": {"type": "string", "description": "Only messages after this ts (for history/thread; thread always includes the parent)"},
+                "latest": {"type": "string", "description": "Only messages before this ts (for history/thread)"},
                 "cursor": {"type": "string", "description": "Pagination cursor"},
                 "limit": {"type": "integer", "default": 20, "description": "Results per page"},
             },
@@ -39,7 +40,7 @@ TOOLS = [
                 "text": {"type": "string", "description": "Message text (for post/update)"},
                 "ts": {"type": "string", "description": "Message timestamp (for update/delete/react)"},
                 "thread_ts": {"type": "string", "description": "Reply to thread (for post)"},
-                "emoji": {"type": "string", "description": "Emoji name without colons (for react)"},
+                "emoji": {"type": "string", "description": "Emoji name without colons, or a comma-separated list to add/remove several (for react; Slack caps ~23 reactions per person per message)"},
             },
             "required": ["action", "channel"]
         }
@@ -154,15 +155,23 @@ def _resolve_mentions(text):
 
 
 def _condense_attachment(a):
-    fields = {"title": a.get("title"), "text": a.get("text") or a.get("fallback"), "url": a.get("title_link") or a.get("from_url"), "service": a.get("service_name")}
+    fields = {"title": a.get("title"), "text": blocks_to_text(a["blocks"]) if a.get("blocks") else a.get("text") or a.get("fallback"), "url": a.get("title_link") or a.get("from_url"), "service": a.get("service_name")}
     return {k: v for k, v in fields.items() if v}
+
+
+def _message_text(msg):
+    """Slack's text, or the blocks rendered when they hold more than rich_text (tables, buttons...: text is then only a fallback)."""
+    blocks = msg.get("blocks") or []
+    if any(b.get("type") != "rich_text" for b in blocks):
+        return blocks_to_text(blocks)
+    return msg.get("text")
 
 
 def _condense_message(msg):
     m = {
         "ts": msg.get("ts"),
         "user": msg.get("user"),
-        "text": _resolve_mentions(msg.get("text")),
+        "text": _resolve_mentions(_message_text(msg)),
         "reactions": msg.get("reactions"),
         "reply_count": msg.get("reply_count"),
         "thread_ts": msg.get("thread_ts"),
@@ -241,12 +250,17 @@ def handle_channel(args):
     if action == "history":
         data = api.conversations_history(args["channel"], args.get("cursor", ""), args.get("limit", 20), args.get("oldest", ""), args.get("latest", ""))
         r = _paginated(data, "messages")
-        r["messages"] = [_condense_message(m) for m in r["messages"]]
+        if not args.get("raw"):
+            r["messages"] = [_condense_message(m) for m in r["messages"]]
         return r
     if action == "thread":
-        data = api.conversations_replies(args["channel"], args["thread_ts"], args.get("cursor", ""), args.get("limit", 50))
+        data = api.conversations_replies(args["channel"], args["thread_ts"], args.get("cursor", ""), args.get("limit", 50), args.get("oldest", ""), args.get("latest", ""))
         r = _paginated(data, "messages")
-        r["messages"] = [_condense_message(m) for m in r["messages"]]
+        if not r["messages"]:
+            # Slack always returns the parent, even with oldest, so an empty list means a failed read
+            raise RuntimeError("Slack returned no messages for this thread (it always includes the parent): treat as a failed read and retry")
+        if not args.get("raw"):
+            r["messages"] = [_condense_message(m) for m in r["messages"]]
         return r
     if action == "open_dm":
         return api.conversations_open(args["users"])
@@ -262,12 +276,20 @@ def handle_chat(args):
     if action == "delete":
         api.chat_delete(args["channel"], args["ts"])
         return {"success": True}
-    if action == "react_add":
-        api.reactions_add(args["channel"], args["ts"], args["emoji"])
-        return {"success": True}
-    if action == "react_remove":
-        api.reactions_remove(args["channel"], args["ts"], args["emoji"])
-        return {"success": True}
+    if action in ("react_add", "react_remove"):
+        fn = api.reactions_add if action == "react_add" else api.reactions_remove
+        names = [e.strip().strip(":") for e in str(args["emoji"]).split(",") if e.strip().strip(":")]
+        if len(names) == 1:
+            fn(args["channel"], args["ts"], names[0])
+            return {"success": True}
+        results = {}
+        for name in names:
+            try:
+                fn(args["channel"], args["ts"], name)
+                results[name] = "ok"
+            except Exception as e:
+                results[name] = str(e)
+        return {"success": all(v == "ok" for v in results.values()), "results": results}
     return {"error": f"Unknown action: {action}. Valid: post, update, delete, react_add, react_remove. To read threads use slack_channel action=thread"}
 
 
@@ -354,7 +376,24 @@ def handle_drafts(args):
     return {"error": f"Unknown action: {action}. Valid: create, list, update, delete"}
 
 
+_TS_ARGS = ("ts", "thread_ts", "oldest", "latest")
+_TEXT_ARGS = ("text", "markdown", "content", "query", "status_text", "initial_comment", "title", "contains_text")
+
+
+def _normalize_args(args):
+    """CLI callers JSON-parse values, turning ts into floats (drops trailing zeros; drafts reject numbers) and digit-only text into ints."""
+    args = dict(args)
+    for k in _TS_ARGS:
+        if isinstance(args.get(k), (int, float)) and not isinstance(args[k], bool):
+            args[k] = f"{args[k]:.6f}"
+    for k in _TEXT_ARGS:
+        if isinstance(args.get(k), (int, float)) and not isinstance(args[k], bool):
+            args[k] = str(args[k])
+    return args
+
+
 def handle_tool(name, args):
+    args = _normalize_args(args)
     try:
         if name == "slack_channel":
             return handle_channel(args)
@@ -392,7 +431,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.14"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.15"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}
