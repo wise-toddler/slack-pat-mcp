@@ -31,7 +31,7 @@ TOOLS = [
     },
     {
         "name": "slack_chat",
-        "description": "Send, edit, delete messages and react. Actions: post, update, delete, react_add, react_remove. text is Slack mrkdwn; a line of only --- is a divider; :::Title ... ::: wraps lines in a collapsed box readers click to open (:::+Title starts open). To READ threads use slack_channel action=thread. To save without sending use slack_drafts",
+        "description": "Send, edit, delete messages and react. Actions: post, update, delete, react_add, react_remove. text is Slack mrkdwn; a line of only --- is a divider; :::Title ... ::: wraps lines in a collapsed box readers click to open (:::+Title starts open); a markdown table (| a | b | then |---|---|) becomes a Slack table. To READ threads use slack_channel action=thread. To save without sending use slack_drafts",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -100,7 +100,7 @@ TOOLS = [
     },
     {
         "name": "slack_drafts",
-        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete. text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:, a line of only --- is a divider, :::Title ... ::: a collapsed box. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
+        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete. text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:, a line of only --- is a divider, :::Title ... ::: a collapsed box, a markdown table a Slack table. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -430,7 +430,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.18"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.19"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}

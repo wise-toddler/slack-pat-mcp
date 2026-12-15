@@ -63,16 +63,15 @@ _BOX = re.compile(r"^:::(\+?)\s*(.*?)\s*$")
 
 
 def to_blocks(text):
-    """Convert mrkdwn to blocks: rich_text, plus a collapsible container for each :::Title ... ::: section (:::+Title starts open)."""
+    """Convert mrkdwn to blocks: rich_text, a table block per markdown table, a collapsible container per :::Title ... ::: section (:::+Title starts open)."""
     blocks, buf, box, in_code = [], [], None, False
 
     def flush():
-        if any(x.strip() for x in buf):
-            blocks.append(_rich_text("\n".join(buf)))
+        blocks.extend(_segment(buf))
         buf.clear()
 
     def close(b):
-        child = [_rich_text("\n".join(b["lines"]))] if any(x.strip() for x in b["lines"]) else []
+        child = _segment(b["lines"])
         blocks.append({"type": "container", "title": {"type": "plain_text", "text": b["title"][:150]}, "is_collapsible": True,
                        "default_collapsed": not b["open"], "child_blocks": child or [_rich_text(" ")]})
 
@@ -98,6 +97,82 @@ def to_blocks(text):
         close(box)
     flush()
     return blocks or [_rich_text(text)]
+
+
+def _is_row(line):
+    s = line.strip()
+    return len(s) >= 2 and s[0] == "|" and s[-1] == "|"
+
+
+def _is_sep(line):
+    return _is_row(line) and all(re.fullmatch(r"\s*:?-{3,}:?\s*", c) for c in line.strip()[1:-1].split("|"))
+
+
+def _cells(row):
+    """Split a markdown table row on | outside <...> links and not escaped as \\|."""
+    cells, cur, depth, body = [], "", 0, row.strip()[1:-1]
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\" and body[i + 1:i + 2] == "|":
+            cur += "|"
+            i += 2
+            continue
+        depth += ch == "<"
+        depth -= ch == ">" and depth > 0
+        if ch == "|" and depth == 0:
+            cells.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    return cells + [cur.strip()]
+
+
+def _table(rows):
+    """Markdown table rows (separator already dropped) -> Slack table block; formatted cells become rich_text, plain ones raw_text."""
+    grid = [_cells(r) for r in rows]
+    width = max(len(r) for r in grid)
+    out = []
+    for r in grid:
+        row = []
+        for text in r + [""] * (width - len(r)):
+            els = _inline(text) if text else []
+            if all(e["type"] == "text" and not e.get("style") for e in els):
+                row.append({"type": "raw_text", "text": "".join(e["text"] for e in els) or " "})
+            else:
+                row.append({"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": els}]})
+        out.append(row)
+    return {"type": "table", "rows": out}
+
+
+def _segment(lines):
+    """Blocks for a run of lines: rich_text, split around markdown tables (a | row followed by a |---| row)."""
+    out, buf, i, in_code = [], [], 0, False
+
+    def flush():
+        if any(x.strip() for x in buf):
+            out.append(_rich_text("\n".join(buf)))
+        buf.clear()
+
+    while i < len(lines):
+        line = lines[i]
+        if not in_code and _is_row(line) and i + 1 < len(lines) and _is_sep(lines[i + 1]):
+            flush()
+            rows, i = [line], i + 2
+            while i < len(lines) and _is_row(lines[i]) and not _is_sep(lines[i]):
+                rows.append(lines[i])
+                i += 1
+            out.append(_table(rows))
+            continue
+        if in_code:
+            in_code = not line.rstrip().endswith("```")
+        elif line.lstrip().startswith("```"):
+            in_code = not line.strip()[3:].endswith("```")
+        buf.append(line)
+        i += 1
+    flush()
+    return out
 
 
 def fallback_text(text):
@@ -232,7 +307,7 @@ def _cell(c):
         s = to_text([c])
     else:
         s = str(c.get("text", c.get("value", c.get("number", ""))))
-    return s.replace("\n", " ").replace("|", "\\|").strip()
+    return "".join(part if part.startswith("<") else part.replace("|", "\\|") for part in re.split(r"(<[^>]*>)", s.replace("\n", " "))).strip()
 
 
 def blocks_to_text(blocks):

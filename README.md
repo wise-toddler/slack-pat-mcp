@@ -24,7 +24,7 @@ uvx slack-pat-mcp
 ## Tools
 
 - **slack_channel** — list, list_dms, history, thread, open_dm. Tables, buttons and other blocks are rendered into the message text; `raw=true` returns Slack's untouched JSON; thread takes `oldest`/`latest` (the parent is always included)
-- **slack_chat** — post, update, delete, react_add, react_remove (`emoji` can be a comma-separated list). Text is Slack mrkdwn; a line that is only `---` becomes a divider, like the composer's Divider button (drafts too); `:::Title` … `:::` wraps lines in a collapsed box readers click to open (`:::+Title` starts open; post, update and drafts; max 150-char title)
+- **slack_chat** — post, update, delete, react_add, react_remove (`emoji` can be a comma-separated list). Text is Slack mrkdwn; a line that is only `---` becomes a divider, like the composer's Divider button (drafts too); `:::Title` … `:::` wraps lines in a collapsed box readers click to open (`:::+Title` starts open; post, update and drafts; max 150-char title); a markdown table (`| a | b |` row, then a `|---|---|` row) becomes a real Slack table, so edits keep tables
 - **slack_search** — search messages with Slack syntax
 - **slack_files** — list, info, upload, delete, download. upload posts text as a snippet (`snippet_type` for syntax, e.g. python; optional `thread_ts` and `initial_comment`); download saves a file locally, returns its path (text files also return content). Messages from history/thread include their `files` and `attachments`
 - **slack_users** — list, info, profile, usergroups, set_status

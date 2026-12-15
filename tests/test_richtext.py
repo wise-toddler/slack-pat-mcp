@@ -97,7 +97,7 @@ def test_divider_matches_native_composer():
     native = _rt(_sec(_t("hi there\n")), {"type": "rich_text_divider", "fallback": None}, _sec(_t("here is my msg")))
     assert to_blocks("hi there\n---\nhere is my msg") == native
     assert to_text(native) == "hi there\n---\nhere is my msg"
-    assert to_blocks("| a |\n|---|")[0]["elements"] == [_sec(_t("| a |\n|---|"))]
+    assert to_blocks("x\n|---|")[0]["elements"] == [_sec(_t("x\n|---|"))]
 
 
 def test_container_block_renders_title_and_children():
@@ -121,6 +121,23 @@ def test_collapsible_box_syntax():
     assert [x["type"] for x in to_blocks("```\n:::Not a box\n:::\n```")] == ["rich_text"]
     assert [x["type"] for x in to_blocks("a\n:::\nb")] == ["rich_text"]
     assert [x["type"] for x in to_blocks(":::Open to the end\nx")] == ["container"]
+
+
+def test_markdown_table_becomes_native_table():
+    """Shape the composer stores for a table (bold rich_text header cells, raw_text body cells); edits used to flatten it to text."""
+    head = lambda t: {"type": "rich_text", "elements": [_sec(_t(t, bold=True))]}
+    raw = lambda t: {"type": "raw_text", "text": t}
+    text = "see\n| *Fix* | *Merged PRs* |\n|---|---|\n| Video notifications | Cortex #152 |\n| a \\| b | <https://x.co|#1> |"
+    b = to_blocks(text)
+    assert [x["type"] for x in b] == ["rich_text", "table"], b
+    assert b[1]["rows"][:2] == [[head("Fix"), head("Merged PRs")], [raw("Video notifications"), raw("Cortex #152")]]
+    assert b[1]["rows"][2] == [raw("a | b"), {"type": "rich_text", "elements": [_sec({"type": "link", "url": "https://x.co", "text": "#1"})]}]
+    assert blocks_to_text(b) == text
+    boxed = ":::Results\n| a | b |\n|---|---|\n| 1 |\n:::"
+    inner = to_blocks(boxed)[0]["child_blocks"][0]
+    assert inner["type"] == "table" and inner["rows"][1] == [raw("1"), raw(" ")], inner
+    assert [x["type"] for x in to_blocks("```\n| a |\n|---|\n```")] == ["rich_text"]
+    assert [x["type"] for x in to_blocks("| not | a table |\nno separator")] == ["rich_text"]
 
 
 if __name__ == "__main__":
