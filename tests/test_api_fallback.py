@@ -129,12 +129,16 @@ def test_message_text_prefers_blocks():
     assert server._message_text({"text": "plain"}) == "plain"
 
 
-def test_drafts_refuse_collapsible_boxes():
-    try:
-        api._draft_blocks("a\n:::Box\nb\n:::")
-        raise AssertionError("expected RuntimeError")
-    except RuntimeError as e:
-        assert "post/update" in str(e), e
+def test_drafts_keep_collapsible_boxes():
+    """A draft with a ::: box, sent from the Slack app, kept the collapsed container."""
+    sent = []
+
+    def post(url, headers, data, timeout):
+        sent.append(data)
+        return _Resp({"ok": True, "draft": {"id": "Dr1", "destinations": [{"channel_id": "C1"}], "blocks": []}})
+    api.requests.post, api.XOXC_TOKEN, api.D_COOKIE = post, "xoxc-x", "xoxd-x"
+    api.drafts_create("C1", "a\n:::Box\nb\n:::")
+    assert [b["type"] for b in json.loads(sent[0]["blocks"])] == ["rich_text", "container"]
 
 
 FILE_URL = "https://files.slack.com/files-pri/T1-F1/x.png"

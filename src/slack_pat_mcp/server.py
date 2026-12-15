@@ -4,7 +4,7 @@ import re
 import sys
 from . import api
 from .canvas import html_to_markdown
-from .richtext import blocks_to_text, to_text
+from .richtext import blocks_to_text
 
 _user_cache = {}
 
@@ -100,7 +100,7 @@ TOOLS = [
     },
     {
         "name": "slack_drafts",
-        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete. text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
+        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete. text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:, a line of only --- is a divider, :::Title ... ::: a collapsed box. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -184,7 +184,7 @@ def _condense_message(msg):
 
 def _condense_draft(d):
     dest = (d.get("destinations") or [{}])[0]
-    return {"id": d.get("id"), "channel": dest.get("channel_id"), "thread_ts": dest.get("thread_ts"), "text": to_text(d.get("blocks", []))}
+    return {"id": d.get("id"), "channel": dest.get("channel_id"), "thread_ts": dest.get("thread_ts"), "text": blocks_to_text(d.get("blocks", []))}
 
 
 def _condense_file(f):
@@ -430,7 +430,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.17"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.18"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}
