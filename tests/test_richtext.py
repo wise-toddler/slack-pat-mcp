@@ -1,6 +1,6 @@
 """Checks mrkdwn <-> rich_text against the structure Slack's own composer produces."""
 
-from slack_pat_mcp.richtext import blocks_to_text, to_blocks, to_text
+from slack_pat_mcp.richtext import blocks_to_text, fallback_text, to_blocks, to_text
 
 
 def _rt(*elements):
@@ -104,7 +104,23 @@ def test_container_block_renders_title_and_children():
     """Collapsible containers (is_collapsible) hide their content behind a title in Slack; reads should still see it."""
     c = {"type": "container", "title": {"type": "plain_text", "text": "Details"}, "is_collapsible": True,
          "child_blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "hidden part"}}, {"type": "divider"}]}
-    assert blocks_to_text([c]) == "*Details*\nhidden part\n---"
+    assert blocks_to_text([c]) == ":::+Details\nhidden part\n---\n:::"
+    assert blocks_to_text([dict(c, is_collapsible=False)]) == "*Details*\nhidden part\n---"
+
+
+def test_collapsible_box_syntax():
+    """:::Title ... ::: becomes a collapsed container, matching what Slack rendered as a click-to-expand box."""
+    text = "intro\n:::Details\n• one\n• two\n:::\n:::+Notes\nopen one\n:::\noutro"
+    b = to_blocks(text)
+    assert [x["type"] for x in b] == ["rich_text", "container", "container", "rich_text"], b
+    assert b[1]["title"]["text"] == "Details" and b[1]["is_collapsible"] and b[1]["default_collapsed"] is True
+    assert b[1]["child_blocks"][0]["elements"][0]["type"] == "rich_text_list"
+    assert b[2]["default_collapsed"] is False
+    assert blocks_to_text(b) == text
+    assert fallback_text(text) == "intro\nDetails\n• one\n• two\nNotes\nopen one\noutro"
+    assert [x["type"] for x in to_blocks("```\n:::Not a box\n:::\n```")] == ["rich_text"]
+    assert [x["type"] for x in to_blocks("a\n:::\nb")] == ["rich_text"]
+    assert [x["type"] for x in to_blocks(":::Open to the end\nx")] == ["container"]
 
 
 if __name__ == "__main__":

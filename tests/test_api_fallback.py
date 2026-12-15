@@ -129,6 +129,14 @@ def test_message_text_prefers_blocks():
     assert server._message_text({"text": "plain"}) == "plain"
 
 
+def test_drafts_refuse_collapsible_boxes():
+    try:
+        api._draft_blocks("a\n:::Box\nb\n:::")
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError as e:
+        assert "post/update" in str(e), e
+
+
 FILE_URL = "https://files.slack.com/files-pri/T1-F1/x.png"
 LOGIN_URL = "https://emergentlabsinc.slack.com/?redir=%2Ffiles-pri%2FT1-F1%2Fx.png"
 

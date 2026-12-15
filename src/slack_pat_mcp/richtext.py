@@ -59,7 +59,53 @@ def _inline(text):
     return out
 
 
+_BOX = re.compile(r"^:::(\+?)\s*(.*?)\s*$")
+
+
 def to_blocks(text):
+    """Convert mrkdwn to blocks: rich_text, plus a collapsible container for each :::Title ... ::: section (:::+Title starts open)."""
+    blocks, buf, box, in_code = [], [], None, False
+
+    def flush():
+        if any(x.strip() for x in buf):
+            blocks.append(_rich_text("\n".join(buf)))
+        buf.clear()
+
+    def close(b):
+        child = [_rich_text("\n".join(b["lines"]))] if any(x.strip() for x in b["lines"]) else []
+        blocks.append({"type": "container", "title": {"type": "plain_text", "text": b["title"][:150]}, "is_collapsible": True,
+                       "default_collapsed": not b["open"], "child_blocks": child or [_rich_text(" ")]})
+
+    for line in text.strip("\n").split("\n"):
+        m = None if in_code else _BOX.match(line)
+        if in_code:
+            in_code = not line.rstrip().endswith("```")
+        elif line.lstrip().startswith("```"):
+            in_code = not line.strip()[3:].endswith("```")
+        if m and m[2]:
+            if box:
+                close(box)
+            else:
+                flush()
+            box = {"title": m[2], "open": bool(m[1]), "lines": []}
+            continue
+        if m and box:
+            close(box)
+            box = None
+            continue
+        (box["lines"] if box else buf).append(line)
+    if box:
+        close(box)
+    flush()
+    return blocks or [_rich_text(text)]
+
+
+def fallback_text(text):
+    """Notification text for a message: ::: markers dropped, box titles kept."""
+    return "\n".join(m[2] if m else line for line in text.split("\n") for m in [_BOX.match(line)] if not (m and not m[2]))
+
+
+def _rich_text(text):
     """Convert mrkdwn to one rich_text block: sections, bullet/ordered lists, quotes, code blocks, --- dividers."""
     elements, buf, kind, code = [], [], None, None
 
@@ -111,7 +157,7 @@ def to_blocks(text):
     if code is not None:
         elements.append(preformatted(code))
     flush(None)
-    return [{"type": "rich_text", "elements": elements}]
+    return {"type": "rich_text", "elements": elements}
 
 
 def _render(elements):
@@ -216,7 +262,12 @@ def blocks_to_text(blocks):
             s = b.get("text", "")
         elif t == "container":
             title = to_text([b["rich_text_title"]]) if b.get("rich_text_title") else _obj_text(b.get("title"))
-            s = "\n".join(x for x in [f"*{title}*" if title else "", blocks_to_text(b.get("child_blocks", []))] if x)
+            inner = blocks_to_text(b.get("child_blocks", []))
+            if b.get("is_collapsible"):
+                # same syntax to_blocks takes, so a read message can be edited and posted back
+                s = f":::{'' if b.get('default_collapsed') else '+'}{title}\n{inner}\n:::"
+            else:
+                s = "\n".join(x for x in [f"*{title}*" if title else "", inner] if x)
         else:
             s = f"[{t} block]"
         if s:

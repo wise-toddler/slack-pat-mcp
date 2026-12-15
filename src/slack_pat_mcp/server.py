@@ -31,7 +31,7 @@ TOOLS = [
     },
     {
         "name": "slack_chat",
-        "description": "Send, edit, delete messages and react. Actions: post, update, delete, react_add, react_remove. To READ threads use slack_channel action=thread. To save without sending use slack_drafts",
+        "description": "Send, edit, delete messages and react. Actions: post, update, delete, react_add, react_remove. text is Slack mrkdwn; a line of only --- is a divider; :::Title ... ::: wraps lines in a collapsed box readers click to open (:::+Title starts open). To READ threads use slack_channel action=thread. To save without sending use slack_drafts",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -430,7 +430,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.16"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.17"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}

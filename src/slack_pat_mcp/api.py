@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import requests
 
 from .config import D_COOKIE, HEADERS, SESSION_HEADERS, XOXC_TOKEN
-from .richtext import to_blocks
+from .richtext import fallback_text, to_blocks
 
 BASE = "https://slack.com/api"
 
@@ -69,7 +69,7 @@ def conversations_open(users: str) -> dict:
 
 def chat_post(channel: str, text: str, thread_ts: str = "") -> dict:
     """Post a message to a channel or thread; blocks carry the formatting, text is the notification fallback."""
-    data = {"channel": channel, "text": text, "blocks": json.dumps(to_blocks(text))}
+    data = {"channel": channel, "text": fallback_text(text), "blocks": json.dumps(to_blocks(text))}
     if thread_ts:
         data["thread_ts"] = thread_ts
     return _post("chat.postMessage", data)
@@ -78,7 +78,7 @@ def chat_post(channel: str, text: str, thread_ts: str = "") -> dict:
 def chat_update(channel: str, ts: str, text: str) -> dict:
     """Update an existing message; blocks carry the formatting, as in chat_post."""
     # chat.update on the session token escapes <url|label> in text to &lt;...&gt;, so links only render via blocks
-    return _post("chat.update", {"channel": channel, "ts": ts, "text": text, "blocks": json.dumps(to_blocks(text))})
+    return _post("chat.update", {"channel": channel, "ts": ts, "text": fallback_text(text), "blocks": json.dumps(to_blocks(text))})
 
 
 def chat_delete(channel: str, ts: str) -> dict:
@@ -237,10 +237,18 @@ def _get_draft(draft_id: str) -> dict:
     raise RuntimeError(f"active draft not found: {draft_id}")
 
 
+def _draft_blocks(text: str) -> str:
+    """Blocks for a draft: the composer only knows rich text, so ::: boxes are refused."""
+    blocks = to_blocks(text)
+    if any(b["type"] != "rich_text" for b in blocks):
+        raise RuntimeError("drafts take rich text only: collapsible :::Title sections work in slack_chat post/update")
+    return json.dumps(blocks)
+
+
 def drafts_create(channel: str, text: str, thread_ts: str = "") -> dict:
     """Create a draft in a channel/DM or thread."""
     return _session_post("drafts.create", {
-        "blocks": json.dumps(to_blocks(text)),
+        "blocks": _draft_blocks(text),
         "destinations": _destination(channel, thread_ts),
         "client_msg_id": str(uuid.uuid4()),
         "file_ids": "[]",
@@ -255,7 +263,7 @@ def drafts_update(draft_id: str, text: str) -> dict:
     return _session_post("drafts.update", {
         "draft_id": draft_id,
         "client_last_updated_ts": _padded_ts(d["last_updated_ts"]),
-        "blocks": json.dumps(to_blocks(text)),
+        "blocks": _draft_blocks(text),
         "destinations": _destination(dest["channel_id"], dest.get("thread_ts", "")),
         "file_ids": "[]",
         "is_from_composer": "true",
