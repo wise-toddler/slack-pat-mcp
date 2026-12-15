@@ -92,6 +92,21 @@ def test_blocks_to_text_table_and_bot_blocks():
         "[video block]"), blocks_to_text(blocks)
 
 
+def test_divider_matches_native_composer():
+    """Shape copied from a message written with the composer's Divider button."""
+    native = _rt(_sec(_t("hi there\n")), {"type": "rich_text_divider", "fallback": None}, _sec(_t("here is my msg")))
+    assert to_blocks("hi there\n---\nhere is my msg") == native
+    assert to_text(native) == "hi there\n---\nhere is my msg"
+    assert to_blocks("| a |\n|---|")[0]["elements"] == [_sec(_t("| a |\n|---|"))]
+
+
+def test_container_block_renders_title_and_children():
+    """Collapsible containers (is_collapsible) hide their content behind a title in Slack; reads should still see it."""
+    c = {"type": "container", "title": {"type": "plain_text", "text": "Details"}, "is_collapsible": True,
+         "child_blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "hidden part"}}, {"type": "divider"}]}
+    assert blocks_to_text([c]) == "*Details*\nhidden part\n---"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

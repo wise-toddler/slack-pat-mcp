@@ -60,7 +60,7 @@ def _inline(text):
 
 
 def to_blocks(text):
-    """Convert mrkdwn to one rich_text block: sections, bullet/ordered lists, quotes, code blocks."""
+    """Convert mrkdwn to one rich_text block: sections, bullet/ordered lists, quotes, code blocks, --- dividers."""
     elements, buf, kind, code = [], [], None, None
 
     def flush(next_kind):
@@ -71,7 +71,7 @@ def to_blocks(text):
             items = [{"type": "rich_text_section", "elements": _inline(b)} for b in buf]
             elements.append({"type": "rich_text_list", "style": kind, "indent": 0, "border": 0, "elements": items})
         else:
-            body = "\n".join(buf) + ("\n" if kind == "section" and next_kind in ("bullet", "ordered", "quote", "code") else "")
+            body = "\n".join(buf) + ("\n" if kind == "section" and next_kind in ("bullet", "ordered", "quote", "code", "divider") else "")
             if body:
                 elements.append({"type": "rich_text_quote" if kind == "quote" else "rich_text_section", "elements": _inline(body)})
         buf.clear()
@@ -87,6 +87,12 @@ def to_blocks(text):
                 code = None
             else:
                 code.append(line)
+            continue
+        if line.strip() == "---":
+            # same shape as the composer's Divider button
+            flush("divider")
+            kind = None
+            elements.append({"type": "rich_text_divider", "fallback": None})
             continue
         if line.lstrip().startswith("```"):
             flush("code")
@@ -150,6 +156,8 @@ def to_text(blocks):
                 body = "\n".join("> " + ln for ln in _render(el.get("elements", [])).split("\n"))
             elif t == "rich_text_preformatted":
                 body = "```\n" + _render(el.get("elements", [])) + "\n```"
+            elif t == "rich_text_divider":
+                body = "---"
             else:
                 body = _render(el.get("elements", []))
             if parts and not parts[-1].endswith("\n"):
@@ -206,6 +214,9 @@ def blocks_to_text(blocks):
             s = "---"
         elif t == "markdown":
             s = b.get("text", "")
+        elif t == "container":
+            title = to_text([b["rich_text_title"]]) if b.get("rich_text_title") else _obj_text(b.get("title"))
+            s = "\n".join(x for x in [f"*{title}*" if title else "", blocks_to_text(b.get("child_blocks", []))] if x)
         else:
             s = f"[{t} block]"
         if s:

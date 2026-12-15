@@ -160,11 +160,10 @@ def _condense_attachment(a):
 
 
 def _message_text(msg):
-    """Slack's text, or the blocks rendered when they hold more than rich_text (tables, buttons...: text is then only a fallback)."""
+    """Message rendered from its blocks when it has any, else Slack's text."""
+    # text is only a fallback: it drops tables/buttons, `code` and dividers, and chat.update leaves it escaped or flattened
     blocks = msg.get("blocks") or []
-    if any(b.get("type") != "rich_text" for b in blocks):
-        return blocks_to_text(blocks)
-    return msg.get("text")
+    return blocks_to_text(blocks) if blocks else msg.get("text")
 
 
 def _condense_message(msg):
@@ -431,7 +430,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.15"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.16"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}

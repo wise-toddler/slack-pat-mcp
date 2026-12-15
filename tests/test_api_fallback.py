@@ -119,11 +119,14 @@ def test_cli_parsed_args_are_normalized():
     assert "failed read" in r.get("error", ""), r
 
 
-def test_message_text_uses_blocks_only_when_they_add_something():
+def test_message_text_prefers_blocks():
+    """After chat.update Slack's text was 'edited --- • one --- end': newlines and dividers flattened."""
     from slack_pat_mcp import server
-    rt = {"type": "rich_text", "elements": []}
-    assert server._message_text({"text": "hi", "blocks": [rt]}) == "hi"
-    assert server._message_text({"text": "fallback", "blocks": [rt, {"type": "divider"}]}) == "---"
+    rt = {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [{"type": "text", "text": "edited\n"}]},
+                                            {"type": "rich_text_divider", "fallback": None},
+                                            {"type": "rich_text_section", "elements": [{"type": "text", "text": "end"}]}]}
+    assert server._message_text({"text": "edited --- end", "blocks": [rt]}) == "edited\n---\nend"
+    assert server._message_text({"text": "plain"}) == "plain"
 
 
 FILE_URL = "https://files.slack.com/files-pri/T1-F1/x.png"
