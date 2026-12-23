@@ -141,6 +141,35 @@ def test_drafts_keep_collapsible_boxes():
     assert [b["type"] for b in json.loads(sent[0]["blocks"])] == ["rich_text", "container"]
 
 
+def test_drafts_send_posts_stored_blocks_then_deletes():
+    """No drafts.send exists: send must post the draft's own blocks (no rewrite) to its thread, then delete; keep it if the post fails."""
+    blocks = [{"type": "rich_text", "elements": []}, {"type": "container", "child_blocks": []}]
+    draft = {"id": "Dr1", "last_updated_ts": "1.5", "blocks": blocks, "destinations": [{"channel_id": "C1", "thread_ts": "9.000001"}]}
+    for post_ok in (True, False):
+        calls = []
+
+        def post(url, headers, data, timeout):
+            method = url.rsplit("/", 1)[1]
+            calls.append((method, data))
+            if method == "drafts.list":
+                return _Resp({"ok": True, "drafts": [draft]})
+            if method == "chat.postMessage":
+                return _Resp({"ok": True, "channel": "C1", "ts": "10.1"} if post_ok else {"ok": False, "error": "channel_not_found"})
+            return _Resp({"ok": True})
+        api.requests.post, api.XOXC_TOKEN, api.D_COOKIE = post, "xoxc-x", "xoxd-x"
+        try:
+            r = api.drafts_send("Dr1")
+        except RuntimeError as e:
+            r = {"error": str(e)}
+        methods = [m for m, _ in calls]
+        if post_ok:
+            sent = next(d for m, d in calls if m == "chat.postMessage")
+            assert json.loads(sent["blocks"]) == blocks and sent["thread_ts"] == "9.000001" and sent["channel"] == "C1"
+            assert methods[-1] == "drafts.delete" and r["draft_deleted"] is True and r["ts"] == "10.1", (methods, r)
+        else:
+            assert "drafts.delete" not in methods and "channel_not_found" in r["error"], (methods, r)
+
+
 FILE_URL = "https://files.slack.com/files-pri/T1-F1/x.png"
 LOGIN_URL = "https://emergentlabsinc.slack.com/?redir=%2Ffiles-pri%2FT1-F1%2Fx.png"
 

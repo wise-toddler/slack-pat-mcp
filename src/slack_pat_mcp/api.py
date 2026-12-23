@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import requests
 
 from .config import D_COOKIE, HEADERS, SESSION_HEADERS, XOXC_TOKEN
-from .richtext import fallback_text, to_blocks
+from .richtext import blocks_to_text, fallback_text, to_blocks
 
 BASE = "https://slack.com/api"
 
@@ -266,6 +266,23 @@ def drafts_delete(draft_id: str) -> dict:
     """Delete a draft."""
     d = _get_draft(draft_id)
     return _session_post("drafts.delete", {"draft_id": draft_id, "client_last_updated_ts": _padded_ts(d["last_updated_ts"])})
+
+
+def drafts_send(draft_id: str) -> dict:
+    """Post a draft's own blocks to its channel/thread, then delete it; the draft stays if the post fails."""
+    # no drafts.send exists; reusing the stored blocks keeps boxes, tables and dividers exactly as drafted
+    d = _get_draft(draft_id)
+    dest = d["destinations"][0]
+    data = {"channel": dest["channel_id"], "blocks": json.dumps(d["blocks"]), "text": fallback_text(blocks_to_text(d["blocks"]))}
+    if dest.get("thread_ts"):
+        data["thread_ts"] = dest["thread_ts"]
+    posted = _post("chat.postMessage", data)
+    result = {"ok": True, "channel": posted.get("channel"), "ts": posted.get("ts"), "draft_deleted": True}
+    try:
+        _session_post("drafts.delete", {"draft_id": draft_id, "client_last_updated_ts": _padded_ts(d["last_updated_ts"])})
+    except Exception as e:
+        result.update(draft_deleted=False, warning=f"message sent but the draft was not deleted: {e}")
+    return result
 
 
 def canvas_html(canvas_id: str) -> tuple:

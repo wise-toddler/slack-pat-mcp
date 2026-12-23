@@ -100,15 +100,15 @@ TOOLS = [
     },
     {
         "name": "slack_drafts",
-        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete. text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:, a line of only --- is a divider, :::Title ... ::: a collapsed box, a markdown table a Slack table. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
+        "description": "Drafts saved in your Slack Drafts (not sent). Actions: create, list, update, delete, send (posts the draft exactly as stored to its channel/thread, then deletes it; only when the user says to send). text is Slack mrkdwn like slack_chat post: *bold* _italic_ ~strike~ `code`, ```code blocks```, > quotes, lines starting with •/-/* or 1. become lists, <url|label>, <@U...>, :emoji:, a line of only --- is a divider, :::Title ... ::: a collapsed box, a markdown table a Slack table. One draft per channel/thread (self-DM allows many): on attached_draft_exists, list and update the existing one",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["create", "list", "update", "delete"]},
+                "action": {"type": "string", "enum": ["create", "list", "update", "delete", "send"]},
                 "channel": {"type": "string", "description": "Channel/DM ID C.../D.../G... (for create)"},
                 "text": {"type": "string", "description": "Draft text in Slack mrkdwn (for create/update)"},
                 "thread_ts": {"type": "string", "description": "Draft a thread reply (for create)"},
-                "draft_id": {"type": "string", "description": "Draft ID Dr... (for update/delete)"},
+                "draft_id": {"type": "string", "description": "Draft ID Dr... (for update/delete/send)"},
             },
             "required": ["action"]
         }
@@ -372,7 +372,9 @@ def handle_drafts(args):
     if action == "delete":
         api.drafts_delete(args["draft_id"])
         return {"success": True}
-    return {"error": f"Unknown action: {action}. Valid: create, list, update, delete"}
+    if action == "send":
+        return api.drafts_send(args["draft_id"])
+    return {"error": f"Unknown action: {action}. Valid: create, list, update, delete, send"}
 
 
 _TS_ARGS = ("ts", "thread_ts", "oldest", "latest")
@@ -430,7 +432,7 @@ def main():
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.19"}
+                "serverInfo": {"name": "slack-pat-mcp", "version": "0.1.20"}
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}
